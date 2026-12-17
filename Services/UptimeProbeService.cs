@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net;
 using System.Text.Json;
 using TphrcUptime.Models;
 
@@ -54,6 +55,18 @@ public sealed class UptimeProbeService
                 StatusCode: null,
                 LatencyMs: null,
                 Error: "Invalid URL (must be http://, https://, or relative /path)"
+            );
+        }
+
+        if (IsBlockedMetadataTarget(uri))
+        {
+            return new CheckTargetResult(
+                Id: target.Id,
+                CheckedAt: checkedAt,
+                Status: "down",
+                StatusCode: null,
+                LatencyMs: null,
+                Error: "Blocked cloud metadata endpoint"
             );
         }
 
@@ -144,6 +157,28 @@ public sealed class UptimeProbeService
                 Error: ex.Message
             );
         }
+    }
+
+    private static bool IsBlockedMetadataTarget(Uri uri)
+    {
+        var host = uri.DnsSafeHost;
+        if (string.Equals(host, "metadata.google.internal", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(host, "metadata.azure.com", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (IPAddress.TryParse(host, out var ip))
+        {
+            var bytes = ip.GetAddressBytes();
+            // Block 169.254.0.0/16 link-local / Azure IMDS (169.254.169.254)
+            if (bytes.Length == 4 && bytes[0] == 169 && bytes[1] == 254)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static string ResolveTargetUrl(string rawUrl, string origin)
